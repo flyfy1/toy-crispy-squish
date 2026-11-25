@@ -763,7 +763,7 @@ export class Ball {
         g.restore()
         // wet highlights
         for (const d of domes) {
-          if (d.r < 2.5 || d.c < 0.2) continue
+          if (d.r < 2.5 || d.c < 0.4) continue
           g.beginPath()
           g.ellipse(d.x - 0.32 * d.r, d.y - 0.4 * d.r, 0.34 * d.r, 0.17 * d.r, -0.55, 0, TAU)
           g.fillStyle = `rgba(255,255,255,${0.75 * Math.min(1, d.c * 1.6)})`
@@ -792,8 +792,9 @@ export class Ball {
 
     // L4: flakes stuck on the filling
     for (const s of this.stuck) {
-      const x = s.x * R * fsx
-      const y = s.y * R * fsy + fsag
+      // stuck pieces sit on the filling's surface, inside its (smaller, slumped) outline
+      const x = s.x * 0.85 * R * fsx
+      const y = s.y * 0.85 * R * fsy + fsag
       const a = s.art
       g.save()
       g.translate(x, y)
@@ -814,7 +815,7 @@ export class Ball {
       const rr = 0.28 * R
       // the dent's upper-left wall turns away from the light: shade offset that way
       const dg = g.createRadialGradient(x - 0.06 * R, y - 0.07 * R, 0, x - 0.02 * R, y - 0.02 * R, rr)
-      dg.addColorStop(0, `rgba(58,42,64,${0.26 * amt})`)
+      dg.addColorStop(0, `rgba(58,42,64,${0.34 * amt})`)
       dg.addColorStop(0.6, `rgba(58,42,64,${0.12 * amt})`)
       dg.addColorStop(1, 'rgba(58,42,64,0)')
       g.fillStyle = dg
