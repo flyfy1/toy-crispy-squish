@@ -1,124 +1,57 @@
-// Wax flakes: plate pieces cut from the sphere sprite (their own highlight and cut faces), plus crumbs.
-// They fly, tumble, bounce once, slide and lie flat on the mat. At rest they are stamped into a back or front canvas.
+// Wax chips: paper-thin, curved, matte pastel pieces of the shell. Most stay stuck around the press, curling up
+// like peeling paint (drawn by the ball); a few pop off, fall short and settle flat on the mat (this file).
 // Positions are in ball units (R = 1, origin at the ball centre) so the physics does not depend on screen size.
-import { L, type Sprite } from './sprite'
-import { INK, type P, type RNG, TAU, clamp, makeCanvas, mix, pathPoly, polyCentroid } from './util'
+import { INK, type P, type RNG, TAU, clamp, mix } from './util'
 
-export interface PieceArt {
-  front: HTMLCanvasElement
-  back: HTMLCanvasElement
-  sil: HTMLCanvasElement
-  flat: HTMLCanvasElement // face up on the mat: evenly lit matte wax
-  side: HTMLCanvasElement // the piece's outline in the colour of its cut face: drawn offset behind it, it is the wax's thickness
-  t: number // thickness, CSS px
-  ox: number // CSS px from canvas origin to the piece's centroid
-  oy: number
-  w: number // CSS px
-  h: number
+export interface Chip {
+  poly: P[] // CSS px around the chip's centroid
+  base: string
+  under: string // the inner side, stained by the filling
+  axis: number // direction of the curl (radians): shading runs across it
 }
 
-/** Render one piece (unit polygon) of the given sprite to small canvases: face, inner side, silhouette. */
-export function makePieceArt(sp: Sprite, poly: P[], base: string, filler: string, shade: number): PieceArt {
-  const { R, dpr, pad } = sp
-  const cen = polyCentroid(poly)
-  let x0 = Infinity
-  let y0 = Infinity
-  let x1 = -Infinity
-  let y1 = -Infinity
-  for (const p of poly) {
-    x0 = Math.min(x0, p.x)
-    y0 = Math.min(y0, p.y)
-    x1 = Math.max(x1, p.x)
-    y1 = Math.max(y1, p.y)
-  }
-  const m = 3
-  const w = (x1 - x0) * R + 2 * m
-  const h = (y1 - y0) * R + 2 * m
-  const ox = (cen.x - x0) * R + m
-  const oy = (cen.y - y0) * R + m
-  const local = poly.map((p) => ({ x: (p.x - cen.x) * R, y: (p.y - cen.y) * R }))
-  const band = Math.max(1.5, 0.035 * R)
-  const mk = (face: 'front' | 'back' | 'sil' | 'side' | 'flat') => {
-    const c = makeCanvas(w * dpr, h * dpr)
-    const g = c.getContext('2d')!
-    g.scale(dpr, dpr)
-    g.translate(ox, oy)
-    g.beginPath()
-    pathPoly(g, local)
-    if (face === 'sil') {
-      g.fillStyle = 'rgba(120,70,60,0.35)'
-      g.fill()
-      return c
-    }
-    if (face === 'side') {
-      g.fillStyle = mix(base, INK, 0.32)
-      g.fill()
-      return c
-    }
-    g.save()
-    g.clip()
-    if (face === 'front') {
-      const S = 2 * R + 2 * pad
-      g.drawImage(sp.canvas, -cen.x * R - R - pad, -cen.y * R - R - pad, S, S)
-      if (shade > 0) g.fillStyle = `rgba(255,255,255,${shade})`
-      else g.fillStyle = mix(INK, INK, 0, -shade)
-      if (shade !== 0) g.fillRect(-w, -h, 2 * w, 2 * h)
-    } else if (face === 'flat') {
-      // lying flat it faces up, so the whole chip takes the same light: matte pastel, lighter to the upper left
-      const lg = g.createLinearGradient(-w / 2, -h / 2, w / 2, h / 2)
-      lg.addColorStop(0, mix(base, '#FFFFFF', 0.32))
-      lg.addColorStop(1, mix(base, INK, 0.06))
-      g.fillStyle = lg
-      g.fillRect(-w, -h, 2 * w, 2 * h)
-    } else {
-      // the inside of the shell: matte, a little stained by the filling
-      g.fillStyle = mix(base, filler, 0.18)
-      g.fillRect(-w, -h, 2 * w, 2 * h)
-      g.fillStyle = mix(base, INK, 0.25, 0.25)
-      g.fillRect(-w, -h, 2 * w, 2 * h)
-    }
-    // cut faces: a bevel band on every edge, light where the edge faces the light, dark where it faces away
-    for (let i = 0; i < local.length; i++) {
-      const a = local[i]
-      const b = local[(i + 1) % local.length]
-      const dx = b.x - a.x
-      const dy = b.y - a.y
-      const len = Math.hypot(dx, dy)
-      if (len < 0.5) continue
-      // outward normal of a counter-clockwise (screen: y down) polygon
-      const nx = dy / len
-      const ny = -dx / len
-      const lit = nx * L[0] + ny * L[1]
-      g.beginPath()
-      g.moveTo(a.x, a.y)
-      g.lineTo(b.x, b.y)
-      g.lineWidth = band * 2
-      g.strokeStyle = lit > 0 ? mix(base, '#FFF6EA', 0.45) : mix(base, INK, 0.24)
-      g.stroke()
-    }
-    g.restore()
-    return c
-  }
-  return { front: mk('front'), back: mk('back'), sil: mk('sil'), side: mk('side'), flat: mk('flat'), t: Math.max(1.5, 0.016 * R), ox, oy, w, h }
+/** Fill a chip: a gradient across the curl (lit edge, body, the concave inner shadow), a translucent rim. */
+export function paintChip(g: CanvasRenderingContext2D, c: Chip, back: boolean, lit = 0) {
+  const poly = c.poly
+  let ext = 0
+  for (const p of poly) ext = Math.max(ext, Math.hypot(p.x, p.y))
+  const ax = Math.cos(c.axis) * ext
+  const ay = Math.sin(c.axis) * ext
+  g.beginPath()
+  g.moveTo(poly[0].x, poly[0].y)
+  for (let i = 1; i < poly.length; i++) g.lineTo(poly[i].x, poly[i].y)
+  g.closePath()
+  const gr = g.createLinearGradient(-ax, -ay, ax, ay)
+  const col = back ? c.under : c.base
+  gr.addColorStop(0, mix(col, '#FFFFFF', 0.34 + lit))
+  gr.addColorStop(0.45, mix(col, '#FFFFFF', 0.12 + lit * 0.5))
+  gr.addColorStop(1, mix(col, INK, 0.16))
+  g.fillStyle = gr
+  g.fill()
+  // thin wax lets light through at the edge
+  g.lineWidth = 1
+  g.lineJoin = 'round'
+  g.strokeStyle = mix(col, '#FFFFFF', 0.6, 0.75)
+  g.stroke()
 }
 
 export interface Flake {
-  art: PieceArt | null // null for a crumb
-  color: string // crumb colour
+  chip: Chip | null // null for a crumb
+  color: string
   tri: number[] // crumb triangle, CSS px around 0
   x: number
   y: number
   vx: number
   vy: number
-  th: number // in-plane angle
-  w: number // in-plane spin
-  ph: number // tumble phase
-  wp: number // tumble speed
-  land: number // landing line (ball units)
-  stage: 0 | 1 | 2 // flying, bounced, sliding
+  th: number
+  w: number
+  ph: number
+  wp: number
+  land: number
+  stage: 0 | 1 | 2 // falling, bounced, sliding
   slide: number
-  flat: number // 0 flying .. 1 lying flat
-  back: boolean // shows the inner side when at rest
+  flat: number
+  back: boolean
   ball: number
 }
 
@@ -131,50 +64,52 @@ export interface FlakeWorld {
 }
 
 export const newWorld = (): FlakeWorld => ({ fly: [], backCanvas: null, frontCanvas: null, rested: 0, landTicks: 0 })
+export const MAX_AIRBORNE = 15
+export const airborne = (wd: FlakeWorld) => wd.fly.reduce((n, f) => n + (f.chip && f.stage < 2 ? 1 : 0), 0)
 
 const G = 5.5
 
 export function stepFlakes(wd: FlakeWorld, dt: number, rnd: RNG, stamp: (f: Flake) => void) {
   for (let i = wd.fly.length - 1; i >= 0; i--) {
     const f = wd.fly[i]
-    if (f.stage === 0 || f.stage === 1) {
+    if (f.stage < 2) {
       f.vy += G * dt
+      // paper-thin: air drag keeps them from sailing far
+      f.vx *= Math.exp(-1.5 * dt)
       f.x += f.vx * dt
       f.y += f.vy * dt
       f.th += f.w * dt
       f.ph += f.wp * dt
       if (f.vy > 0 && f.y >= f.land) {
-        // a flake must not come to rest inside the ball's silhouette on the back band (it would vanish behind it)
+        // never come to rest inside the ball's silhouette on the back band (it would vanish behind it)
         if (f.stage === 0 && f.land < 1.02 && Math.abs(f.x) < Math.sqrt(Math.max(0, 1 - f.land * f.land)) + 0.08) {
-          f.land = 1.02 + rnd() * 0.45
+          f.land = 1.02 + rnd() * 0.2
           continue
         }
         f.y = f.land
-        if (f.stage === 0 && f.art) {
+        if (f.stage === 0 && f.chip) {
           f.stage = 1
-          f.vy = -f.vy * 0.25
-          f.vx *= 0.55
-          f.w *= 0.5
+          f.vy = -f.vy * 0.15
+          f.vx *= 0.4
+          f.w *= 0.3
           wd.landTicks++
         } else {
           f.stage = 2
           f.vy = 0
-          const dist = 0.05 + rnd() * 0.15
+          const dist = 0.02 + rnd() * 0.06
           const dir = Math.sign(f.vx) || 1
-          f.vx = dir * Math.max(Math.abs(f.vx), 0.4)
-          f.slide = (f.vx * f.vx) / (2 * dist) // deceleration that stops it after `dist`
+          f.vx = dir * Math.max(Math.abs(f.vx), 0.25)
+          f.slide = (f.vx * f.vx) / (2 * dist)
         }
       }
     } else {
-      // slide to a stop over f.slide (constant deceleration)
       const sp = Math.abs(f.vx)
-      const dec = f.slide
-      const nsp = Math.max(0, sp - dec * dt)
+      const nsp = Math.max(0, sp - f.slide * dt)
       f.x += Math.sign(f.vx) * (sp + nsp) * 0.5 * dt
       f.vx = Math.sign(f.vx) * nsp
-      f.th += f.w * dt * (nsp / Math.max(sp, 1e-6))
-      f.w *= Math.exp(-8 * dt)
-      if (nsp <= 0.02) {
+      f.w *= Math.exp(-10 * dt)
+      f.th += f.w * dt
+      if (nsp <= 0.01) {
         f.flat = 1
         stamp(f)
         wd.fly.splice(i, 1)
@@ -182,54 +117,42 @@ export function stepFlakes(wd: FlakeWorld, dt: number, rnd: RNG, stamp: (f: Flak
         continue
       }
     }
-    if (f.stage >= 1) f.flat = clamp(f.flat + dt / 0.12, 0, 1)
+    if (f.stage >= 1) f.flat = clamp(f.flat + dt / 0.1, 0, 1)
   }
 }
 
 /** Draw one flake at screen position (CSS px). */
 export function drawFlake(g: CanvasRenderingContext2D, f: Flake, sx: number, sy: number, shadow: boolean) {
   const flat = f.flat
-  const yScale = 1 - 0.55 * flat
-  let fx = Math.cos(f.ph)
-  // flying: tumbling foreshortening; landing eases to lying flat, face up or down
-  const cos = fx
-  fx = Math.sign(fx || 1) * Math.max(0.25, Math.abs(fx))
+  const yScale = 1 - 0.5 * flat
+  const cos = Math.cos(f.ph)
+  let fx = Math.sign(cos || 1) * Math.max(0.2, Math.abs(cos))
   fx = fx * (1 - flat) + (f.back ? -1 : 1) * flat
   const showBack = flat > 0.5 ? f.back : cos < 0
   g.save()
   g.translate(sx, sy)
+  if (shadow && f.chip) {
+    // a thin chip lying on the mat: a faint, tight shadow
+    g.save()
+    g.translate(1, 1.2)
+    g.scale(1, yScale)
+    g.rotate(f.th)
+    g.scale(Math.abs(fx), 1)
+    g.beginPath()
+    const p = f.chip.poly
+    g.moveTo(p[0].x, p[0].y)
+    for (let i = 1; i < p.length; i++) g.lineTo(p[i].x, p[i].y)
+    g.closePath()
+    g.fillStyle = 'rgba(120,70,60,0.18)'
+    g.fill()
+    g.restore()
+  }
   g.scale(1, yScale)
   g.rotate(f.th)
   g.scale(Math.abs(fx), 1)
-  if (f.art) {
-    const a = f.art
-    if (shadow) g.drawImage(a.sil, -a.ox + 2, -a.oy + 2 / yScale, a.w, a.h)
-    // thickness: the cut-face silhouette pushed toward the lower right (screen space), behind the face
-    const sx2 = a.t
-    const sy2 = (a.t * 1.3) / yScale
-    const c = Math.cos(-f.th)
-    const s = Math.sin(-f.th)
-    const lx = (c * sx2 - s * sy2) / Math.abs(fx)
-    const ly = s * sx2 + c * sy2
-    g.drawImage(a.side, -a.ox + lx, -a.oy + ly, a.w, a.h)
-    g.drawImage(a.side, -a.ox + lx * 0.5, -a.oy + ly * 0.5, a.w, a.h)
-    g.drawImage(showBack ? a.back : a.front, -a.ox, -a.oy, a.w, a.h)
-    if (flat > 0 && !showBack) {
-      g.globalAlpha = flat
-      g.drawImage(a.flat, -a.ox, -a.oy, a.w, a.h)
-      g.globalAlpha = 1
-    }
-  } else {
+  if (f.chip) paintChip(g, f.chip, showBack, flat * 0.08)
+  else {
     const t = f.tri
-    if (shadow) {
-      g.beginPath()
-      g.moveTo(t[0] + 1.2, t[1] + 1.5)
-      g.lineTo(t[2] + 1.2, t[3] + 1.5)
-      g.lineTo(t[4] + 1.2, t[5] + 1.5)
-      g.closePath()
-      g.fillStyle = 'rgba(120,70,60,0.3)'
-      g.fill()
-    }
     g.beginPath()
     g.moveTo(t[0], t[1])
     g.lineTo(t[2], t[3])
@@ -242,7 +165,7 @@ export function drawFlake(g: CanvasRenderingContext2D, f: Flake, sx: number, sy:
 }
 
 export const crumbTri = (rnd: RNG) => {
-  const s = 2 + rnd() * 3
+  const s = 1.5 + rnd() * 1.8
   const a = rnd() * TAU
   return [0, 1, 2].flatMap((k) => {
     const aa = a + (k * TAU) / 3 + (rnd() - 0.5) * 1.2
