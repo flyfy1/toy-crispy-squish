@@ -5,7 +5,7 @@ html, body, #root {
   width: 100%;
   height: 100%;
   overflow: hidden;
-  background: #FFF3E8;
+  background: #E9D7BD;
   overscroll-behavior: none;
 }
 body {
@@ -63,3 +63,9 @@ body.about-open #about {
   100% { opacity: 0; }
 }
 .knock-toast { animation: knock-toast 3.2s ease-out forwards; text-shadow: 0 1px 2px rgba(30,12,4,0.9); }
+
+/* the deadpan line under the counter, and the fresh-one button */
+@keyframes crunch-fade { 0% { opacity: 0; transform: translateY(-4px); } 10% { opacity: 1; transform: translateY(0); } 85% { opacity: 1; } 100% { opacity: 0; } }
+.crunch-line { animation: crunch-fade 3400ms ease-out forwards; }
+@keyframes crunch-pop { 0% { opacity: 0; transform: translateY(6px) scale(.96); } 100% { opacity: 1; transform: translateY(0) scale(1); } }
+.crunch-pop { animation: crunch-pop 260ms ease-out both; }
