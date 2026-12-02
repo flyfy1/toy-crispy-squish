@@ -3,7 +3,7 @@ import { MoreMenu, pillClass } from './components/MoreMenu'
 import { Hint } from './components/Hint'
 import { applyMeta, t, tx } from './i18n'
 import { act, startAnalytics, track } from './analytics'
-import { live, peakEvery, stats, trackLanding } from './share'
+import { arrive, live, peakEvery, stats, trackLanding } from './share'
 import { startGame, type GameApi } from './game'
 
 const Q = new URLSearchParams(location.search)
@@ -31,6 +31,8 @@ export default function App() {
     applyMeta('crunch')
     startAnalytics('crunch')
     trackLanding()
+    // a portal visit (pan's walnuts, which must not be cracked): a tag under the counter pill (top-16 clears it), on the greaseproof paper
+    arrive('crunch', ['top-16', 'bg-[#FFFBF0] text-[#4A3426] font-medium'])
     let pressed = false
     const g = startGame(ref.current!, {
       onFirst() {
